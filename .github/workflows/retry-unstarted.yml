@@ -5,10 +5,13 @@ name: Retry unstarted jobs
 # and then once an hour for the newest commit on main, until the run is green or has had
 # MAX_ATTEMPTS attempts. Retrying hourly, not back to back, spreads the attempts over more than a day.
 #
-# A run is re-run only when every failed job never got a machine (no runner, no steps). The summary
-# jobs "Test features" and "Tested on macOS" are left out of that decision: they fail only because a
-# job they need failed. A job that really ran and failed is never re-run. Merge queue runs are left
-# alone: the queue has already dropped the pull request, which is queued again by hand.
+# A run is re-run only when every failed or cancelled job never got a machine (no runner, no steps).
+# The summary jobs "Test features" and "Tested on macOS" are left out of that decision: they fail
+# only because a job they need failed. GitHub concludes such a run "failure" or, when only jobs were
+# cancelled, "cancelled"; both are looked at. A job that really ran and failed is never re-run, and
+# neither is a run that a person cancelled: GitHub then notes "The run was canceled by @..." on its
+# jobs, where a missing machine gives "The job was not acquired by Runner ...". Merge queue runs are
+# left alone: the queue has already dropped the pull request, which is queued again by hand.
 #
 # Scheduled workflows are off in forks by default; there the hourly retry runs only once they are
 # enabled in the Actions tab.
@@ -22,6 +25,7 @@ on:
 
 permissions:
   actions: write
+  checks: read # the notes on a cancelled job: no machine, or cancelled by a person
   contents: read
 
 concurrency:
@@ -31,7 +35,8 @@ jobs:
   retry:
     if: >-
       github.event_name != 'workflow_run'
-      || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+      || ((github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+          && github.event.workflow_run.run_attempt == 1
           && github.event.workflow_run.event != 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -63,7 +68,7 @@ jobs:
           read -r STATUS CONCLUSION ATTEMPT EVENT BRANCH SHA < <(gh api "$RUN" \
             --jq '[.status, (.conclusion // "none"), (.run_attempt | tostring), .event, .head_branch, .head_sha] | join(" ")')
           echo "Run $RUN_ID: $STATUS, $CONCLUSION, attempt $ATTEMPT ($EVENT on $BRANCH at $SHA)"
-          if [ "$STATUS" != completed ] || [ "$CONCLUSION" != failure ] || [ "$EVENT" = merge_group ]; then
+          if [ "$STATUS" != completed ] || { [ "$CONCLUSION" != failure ] && [ "$CONCLUSION" != cancelled ]; } || [ "$EVENT" = merge_group ]; then
             echo "Nothing to retry."
             exit 0
           fi
@@ -80,8 +85,16 @@ jobs:
             | select(.conclusion != "success" and .conclusion != "skipped" and (.name | IN($summary[]) | not))' <<< "$JOBS")
           UNSTARTED=$(jq -rs '[.[] | select((.runner_id // 0) == 0 and (.steps | length) == 0) | .name] | join(", ")' <<< "$FAILED")
           REAL=$(jq -rs '[.[] | select((.runner_id // 0) != 0 or (.steps | length) != 0) | .name] | join(", ")' <<< "$FAILED")
+          # A person who cancels the run cancels the waiting jobs too; GitHub says so on each of them.
+          CANCELLED_BY=""
+          for URL in $(jq -r 'select((.runner_id // 0) == 0 and (.steps | length) == 0) | .check_run_url // empty' <<< "$FAILED"); do
+            NOTE=$(gh api "$URL/annotations?per_page=100" --jq '[.[].message | select(test("^The run was canceled by "))][0] // empty')
+            CANCELLED_BY=${CANCELLED_BY:-$NOTE}
+          done
           if [ -n "$REAL" ]; then
             echo "::warning::These jobs ran and failed: $REAL. Nothing is re-run."
+          elif [ -n "$CANCELLED_BY" ]; then
+            echo "::notice::$CANCELLED_BY Nothing is re-run."
           elif [ -z "$UNSTARTED" ]; then
             echo "Only summary jobs failed; nothing to retry."
           else
