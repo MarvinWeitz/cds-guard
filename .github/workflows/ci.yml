@@ -37,7 +37,7 @@ jobs:
           fi
 
   test:
-    name: Test features (${{ matrix.os }}, @sap/cds ${{ matrix.cds }})
+    name: Test (${{ matrix.os }}, @sap/cds ${{ matrix.cds }})
     needs: plan
     strategy:
       fail-fast: false
@@ -140,7 +140,7 @@ jobs:
   # protection rules. It fails when any job above fails or is cancelled, macOS included where it
   # runs. Where macOS is left out on purpose (pull requests, merge queue), it doesn't count.
   test-features:
-    name: Test features
+    name: Test
     if: ${{ always() }}
     needs: [plan, test, package, action]
     runs-on: ubuntu-latest
@@ -158,7 +158,7 @@ jobs:
           done
 
   # Release reads this check to know that the commit passed on macOS too: pull requests and the merge
-  # queue skip macOS, so "Test features" alone doesn't say so. It passes only when every job passed,
+  # queue skip macOS, so "Test" alone doesn't say so. It passes only when every job passed,
   # macOS included; it doesn't run at all where macOS is left out.
   tested-on-macos:
     name: Tested on macOS
@@ -172,6 +172,6 @@ jobs:
           RESULT: ${{ needs.test-features.result }}
         run: |
           if [ "$RESULT" != "success" ]; then
-            echo "::error::Not every job passed on this commit, so it isn't tested on macOS (Test features: $RESULT)."
+            echo "::error::Not every job passed on this commit, so it isn't tested on macOS (Test: $RESULT)."
             exit 1
           fi

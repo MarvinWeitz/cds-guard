@@ -6,7 +6,7 @@ name: Retry unstarted jobs
 # MAX_ATTEMPTS attempts. Retrying hourly, not back to back, spreads the attempts over more than a day.
 #
 # A run is re-run only when every failed or cancelled job never got a machine (no runner, no steps).
-# The summary jobs "Test features" and "Tested on macOS" are left out of that decision: they fail
+# The summary jobs "Test" and "Tested on macOS" are left out of that decision: they fail
 # only because a job they need failed. GitHub concludes such a run "failure" or, when only jobs were
 # cancelled, "cancelled"; both are looked at. A job that really ran and failed is never re-run, and
 # neither is a run that a person cancelled: GitHub then notes "The run was canceled by @..." on its
@@ -46,7 +46,7 @@ jobs:
       # About 30 hours of hourly retries; GitHub allows at most 50 re-runs of a run.
       MAX_ATTEMPTS: 30
       # The jobs that only sum up the others: they fail when a job they need never started.
-      SUMMARY_JOBS: '["Test features", "Tested on macOS"]'
+      SUMMARY_JOBS: '["Test", "Tested on macOS"]'
     steps:
       - name: Run the jobs again that never got a machine
         env:
