@@ -27,6 +27,6 @@
     "@sap/cds": { "optional": true }
   },
   "devDependencies": {
-    "@sap/cds": "10.2.2"
+    "@sap/cds": "10.2.3"
   }
 }
