@@ -9,10 +9,10 @@ inputs:
     description: Repository root that holds .guard/protected.yml.
     default: .
   version:
-    description: cds-guard version from npm, or "local" to run the copy next to this action.
-    default: "0"
+    description: Leave empty to run the cds-guard version this action belongs to. Set an npm version such as "0.2.0" to run that one instead.
+    default: ""
   install:
-    description: Run "npm ci" in the root first when node_modules is missing, so the project's own @sap/cds is used.
+    description: Run "npm ci" in the root first when node_modules is missing, so the project's own @sap/cds is used. With Yarn or pnpm, install in a step before this one.
     default: "true"
   junit:
     description: Also write a JUnit report to this file.
@@ -42,8 +42,13 @@ runs:
         args=(check --root "$GUARD_ROOT" --format github)
         if [ -n "$GUARD_JUNIT" ]; then args+=(--junit "$GUARD_JUNIT"); fi
         if [ "$GUARD_DIFF" = "true" ] && [ -n "$GUARD_BASE" ]; then args+=(--base "$GUARD_BASE"); fi
-        if [ "$GUARD_VERSION" = "local" ]; then
-          node "$GITHUB_ACTION_PATH/bin/cds-guard.js" "${args[@]}"
+        # cds-guard is installed outside the project, so the project's node_modules and .npmrc
+        # can't put another copy in its place.
+        if [ -z "$GUARD_VERSION" ] || [ "$GUARD_VERSION" = "local" ]; then
+          guard="$GITHUB_ACTION_PATH"
+          (cd "$guard" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
         else
-          npx --yes "@cbs-consulting/cds-guard@$GUARD_VERSION" "${args[@]}"
+          npm install --prefix "$RUNNER_TEMP/cds-guard" --ignore-scripts --no-audit --no-fund "@cbs-consulting/cds-guard@$GUARD_VERSION"
+          guard="$RUNNER_TEMP/cds-guard/node_modules/@cbs-consulting/cds-guard"
         fi
+        node "$guard/bin/cds-guard.js" "${args[@]}"

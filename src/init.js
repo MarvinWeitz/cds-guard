@@ -12,10 +12,11 @@ cds:
   # model: [ db, srv, app ]   # optional: folders or files to load instead of the CAP defaults
 
 # Who must approve changes to the guard itself (.guard/**). Use the same names as in CODEOWNERS,
-# or e-mail addresses / group names for Azure DevOps.
+# or e-mail addresses / group names for Azure DevOps. While this is empty, nobody has to.
 guardOwners: []
 
 # Further files only the guard owners may change, such as the pipeline that runs cds-guard.
+# Paths start at the folder that holds .guard; with a leading "/" they start at the Git root.
 guardPaths: []
 
 rules:

@@ -25,16 +25,17 @@ a change.
 runs in the pull request pipeline and fails when a protected item no longer matches. A deliberate
 change updates the lock file, and the lock file can only be merged with approval from the rule's
 approvers, through your Git platform's own code owners. No API tokens, no platform-specific code:
-the same setup works on GitHub, Azure DevOps, Bitbucket and GitLab.
+the same setup works on GitHub, Azure DevOps, Bitbucket and GitLab. Bitbucket adds the approvers as
+reviewers but [can't require their approval](#-set-up-your-platform).
 
 ```text
-$ npx cds-guard check
+$ npx @cbs-consulting/cds-guard check
 cds-guard: protected items changed.
 
 ✗ rule "pricing-model" (Prices and order amounts)
     changed       cds:my.app.Orders.netAmount  content changed
     changed       annotation:my.app.Orders:@UI.LineItem  content changed
-  If this change is intended: run "npx cds-guard lock --rule pricing-model", commit the lock file and get approval from @my-org/team-pricing.
+  If this change is intended: run "npx @cbs-consulting/cds-guard lock --rule pricing-model", commit the lock file and get approval from @my-org/team-pricing.
 ```
 
 ## ✨ What works where
@@ -43,13 +44,14 @@ cds-guard: protected items changed.
 
 | What | Example in `protected.yml` | Counts as a change | Doesn't count |
 | --- | --- | --- | --- |
-| CDS entity, type, service, aspect | `cds: [ my.app.Prices ]` | elements, types, keys, associations, annotations on it (from any file) | comments, formatting, file moves |
-| CDS element | `cds: [ my.app.Orders.netAmount ]` | its type, length, default, annotations | other elements of the entity |
+| CDS entity, type, aspect | `cds: [ my.app.Prices ]` | elements, types, keys, associations, bound actions, annotations on it (from any file), the named types it uses | comments, formatting, file moves, the entities its associations point to |
+| CDS service or context | `cds: [ my.app.CatalogService ]` | everything in it: a new, changed or removed entity, action, event or type | changes outside it that don't reach it |
+| CDS element, bound action, parameter | `cds: [ my.app.Orders.netAmount ]` | its type (with the values of an enum), length, default, annotations | other elements of the entity |
 | CDS structure only | `ignoreAnnotations: true` | types and elements | annotations and doc comments |
 | CDS annotation | `annotations: [ "my.app.Orders:@UI.LineItem" ]` | the annotation, its qualified variants (`#Compact`) and sub-terms, also when added in another `.cds` file | everything else on the entity |
-| Code block | `markers: [ tax-calc ]` | anything between `@protected-begin tax-calc` and `@protected-end`, a removed or extra block | trailing spaces, line endings, code around the block |
+| Code block | `markers: [ tax-calc ]` | anything between `@protected-begin tax-calc` and `@protected-end`, code on the marker lines themselves, a removed or extra block | trailing spaces, line endings, code around the block |
 | File | `paths: [ "app/*/webapp/annotations/*.xml" ]` | content, a new file matching the pattern, a deleted file | line endings, trailing spaces |
-| JSON value | `json: [{ file: …/manifest.json, pointers: [ /sap.app/id ] }]` | the value at the pointer | formatting, other values |
+| JSON value | `json: [{ file: …/manifest.json, pointers: [ /sap.app/id ] }]` | the value at the pointer | formatting, key order, other values |
 
 CDS items are compared on the compiled model (CSN) that `@sap/cds` builds, so an `annotate` in
 another file is caught and a reformat is not. Markers work in any language that has comments:
@@ -61,19 +63,19 @@ another file is caught and a reformat is not. Markers work in any language that 
 | --- | --- | --- | --- |
 | GitHub | [`action.yml`](action.yml) | CODEOWNERS + "Require review from Code Owners" | `.github/CODEOWNERS` block |
 | Azure DevOps | [`ci/azure-pipelines/cds-guard.yml`](ci/azure-pipelines/cds-guard.yml) | Branch policy "Automatically included reviewers", required, with path filter | `az repos policy required-reviewer` script |
-| Bitbucket | [`ci/bitbucket/bitbucket-pipelines.yml`](ci/bitbucket/bitbucket-pipelines.yml) | CODEOWNERS (enforced with a merge check; check your plan) | `.bitbucket/CODEOWNERS` block |
+| Bitbucket | [`ci/bitbucket/bitbucket-pipelines.yml`](ci/bitbucket/bitbucket-pipelines.yml) | CODEOWNERS adds the approvers as reviewers; Bitbucket has no merge check that requires them | `.bitbucket/CODEOWNERS` block |
 | GitLab | [`ci/gitlab/cds-guard.gitlab-ci.yml`](ci/gitlab/cds-guard.gitlab-ci.yml) | CODEOWNERS + "Code owner approval" (Premium) | `CODEOWNERS` block with a `[cds-guard]` section |
 | Anything else (Jenkins, …) | `npx @cbs-consulting/cds-guard check` | whatever path-based reviewers the platform has | – |
 
 ## 🚀 Quick start
 
 ```bash
-npm install --save-dev @cbs-consulting/cds-guard # your project already has @sap/cds
-npx cds-guard init                               # creates .guard/protected.yml
+npm install --save-dev @cbs-consulting/cds-guard    # your project already has @sap/cds
+npx @cbs-consulting/cds-guard init                  # creates .guard/protected.yml
 # add rules to .guard/protected.yml
-npx cds-guard lock                               # writes .guard/locks/*.lock
-npx cds-guard codeowners --write                 # or --platform azure|gitlab|bitbucket
-npx cds-guard skill --write                      # optional: teaches AI coding agents the guard
+npx @cbs-consulting/cds-guard lock                  # writes .guard/locks/*.lock
+npx @cbs-consulting/cds-guard codeowners --write    # or --platform azure|gitlab|bitbucket
+npx @cbs-consulting/cds-guard skill --write         # optional: teaches AI coding agents the guard
 git add .guard .github/CODEOWNERS && git commit -m "Protect the pricing model"
 ```
 
@@ -95,6 +97,7 @@ cds:
 guardOwners: [ "@my-org/leads" ]
 
 # Further files only the guard owners may change, such as the pipeline that runs cds-guard.
+# Paths start at the folder that holds .guard, or with a leading "/" at the Git root.
 guardPaths: [ .github/workflows/cds-guard.yml ]
 
 # Extra glob patterns to skip when looking for files and markers.
@@ -109,7 +112,7 @@ rules:
 
   - id: tax-formula
     markers: [ tax-calc ]
-    markerFiles: [ "srv/**/*.js" ]   # where to look (default: all text files)
+    markerFiles: [ "srv/**/*.js" ]   # where to look (default: every text file but documentation)
     approvers: [ bob@example.com ]
 
   - id: frozen-ui
@@ -121,21 +124,28 @@ rules:
 
 | Key | Meaning |
 | --- | --- |
-| `id` | Name of the rule and its lock file `.guard/locks/<id>.lock`. Letters, digits, `.`, `_`, `-`. |
-| `cds` | Fully qualified definitions (`ns.Entity`) or elements (`ns.Entity.element`, also nested `ns.Entity.struct.field`). |
+| `id` | Name of the rule and its lock file `.guard/locks/<id>.lock`. Letters, digits, `.`, `_`, `-`. Two ids can't differ only in upper and lower case. |
+| `cds` | Fully qualified definitions (`ns.Entity`), elements (`ns.Entity.element`, also nested `ns.Entity.struct.field`), bound actions (`ns.Entity.action`) or parameters (`ns.Entity.action.param`). A service or context stands for everything in it. |
 | `ignoreAnnotations` | Compare `cds` items without their annotations and doc comments. |
-| `annotations` | `target:@Term`, where target is a definition or element. `@UI.HeaderInfo` covers `@UI.HeaderInfo.TypeName` and `@UI.HeaderInfo#Q`. |
-| `markers`, `markerFiles` | Marker ids and the glob patterns of files to search. |
+| `annotations` | `target:@Term`, where target is anything `cds` accepts. `@UI.HeaderInfo` covers `@UI.HeaderInfo.TypeName` and `@UI.HeaderInfo#Q`. |
+| `markers`, `markerFiles` | Marker ids and the glob patterns of files to search. A single id can also be written as `marker: tax-calc`. Without `markerFiles`, every text file is searched except documentation (`.md`, `.txt`, `.adoc`, `.rst`). |
 | `paths` | Glob patterns of whole files. |
-| `json` | Files and [JSON pointers](https://datatracker.ietf.org/doc/html/rfc6901) inside them. |
-| `approvers` | Who approves changes, in the format of your platform: `@user`, `@org/team`, e-mail address, or for Azure DevOps e-mail addresses and group names. Without approvers, `guardOwners` approve. |
+| `json` | Files and [JSON pointers](https://datatracker.ietf.org/doc/html/rfc6901) inside them. `""` is the whole file. |
+| `approvers` | Who approves changes, in the format of your platform: `@user`, `@org/team`, e-mail address, or for Azure DevOps e-mail addresses and group names. Without approvers, `guardOwners` approve. Names with spaces only work on Azure DevOps. |
+
+A key that isn't in this list is an error, so a typo such as `approver` can't leave a rule without
+approvers.
 
 [`examples/`](examples) has a complete configuration for each platform, with different kinds of
 rules and the ways each platform names users, groups and teams.
 
+`paths` and `markerFiles` skip `node_modules`, `gen` and `dist` folders unless the pattern names the
+folder, as in `app/dist/*.js`. They also skip files that Git ignores, because those never reach a
+pull request, and don't follow links to folders.
+
 Changing which items a rule protects needs a new lock (`cds-guard check` reports
-`scope-changed`). Changing only `approvers` or `description` does not; run
-`cds-guard codeowners --write` instead.
+`scope-changed`), and so does pointing `cds.root` or `cds.model` somewhere else. Changing only
+`approvers` or `description` does not; run `cds-guard codeowners --write` instead.
 
 Marker example:
 
@@ -148,19 +158,22 @@ module.exports = function tax (net) {
 }
 ```
 
+`check` warns about a marker block that no rule names, so a typo in an id doesn't go unnoticed.
+
 ## 🔧 Commands
 
 | Command | What it does |
 | --- | --- |
-| `cds-guard init` | Creates `.guard/protected.yml` with examples. |
+| `cds-guard init [--force]` | Creates `.guard/protected.yml` with examples. `--force` overwrites an existing one. |
 | `cds-guard lock [--rule ID]...` | Writes the lock files of all rules, or of the given ones, and lists the items that changed. Refuses items that can't be found. |
-| `cds-guard check [--format F] [--junit FILE] [--codequality FILE] [--base REF]` | Compares with the lock files. Exit code 1 when something changed, or when a generated CODEOWNERS block or Azure script no longer matches `protected.yml`. See [Check output](#check-output). |
-| `cds-guard codeowners [--platform P] [--write [FILE]] [--branch B] [--check]` | Prints or writes the approver entries. Only the block between `# BEGIN cds-guard` and `# END cds-guard` is replaced, the rest of CODEOWNERS stays. `--check` only reports whether the written blocks are up to date. |
-| `cds-guard list` | Shows every protected item per rule, and which ones can't be found. |
+| `cds-guard check [--format F] [--junit FILE] [--codequality FILE] [--base REF]` | Compares with the lock files. Exit code 1 when something changed, when a rule is gone but its lock file is still there, or when the generated approvers are out of date or [don't apply](#approver-files). See [Check output](#check-output). |
+| `cds-guard codeowners [--platform P] [--write [FILE]] [--branch B] [--check]` | Prints or writes the approver entries. `--write` uses the CODEOWNERS file your platform already reads, and creates one only when there is none. It replaces the block between `# BEGIN cds-guard` and `# END cds-guard`, repairs a damaged one, and leaves your other lines alone. `--check` only reports whether the written blocks are up to date and apply. `--branch` is for Azure. |
+| `cds-guard list` | Shows every protected item per rule, and which ones can't be found (exit code 2). |
 | `cds-guard skill [--write [DIR]]` | Prints or writes the [agent skill](#-ai-coding-agents) to `DIR/cds-guard/SKILL.md` (default `.claude/skills`). |
 
-All commands take `--root DIR`. Exit codes: `0` ok, `1` protected items changed, `2` usage or
-configuration error.
+All commands take `--root DIR`, the folder that holds `.guard`. An option or argument that a command
+doesn't know is an error. Exit codes: `0` ok, `1` protected items changed or approvers don't apply,
+`2` usage or configuration error, or an item that can't be found.
 
 ### Check output
 
@@ -183,13 +196,45 @@ and use the matching format.
             return Math.round(net * rate * 100) / 100
 ```
 
+### Approver files
+
+GitHub, GitLab and Bitbucket each use only the first CODEOWNERS file they find, and the last line
+that matches a path wins (on GitLab, the last one in each section). `check` therefore fails when
+
+- the approvers in the generated block don't match `protected.yml`,
+- another CODEOWNERS file is read instead of the one with the block, or
+- a line outside the block gives the lock files, `.guard/` or a guard path other owners.
+
+`cds-guard codeowners --write` fixes these and moves the block to the end of the file if it has to.
+
+`check` warns, without failing, when nothing makes people ask for approval: `guardOwners` is empty, a
+rule has no approvers at all, or no approver file was generated. It also only warns about a block that
+an older version wrote, as long as its approvers are correct.
+
+**Several projects in one repository.** Run the commands with `--root apps/shop`. The block goes
+into the CODEOWNERS file at the Git root with paths such as `/apps/shop/.guard/`, and each project has
+its own block there.
+
 ## 🏗️ Set up your platform
 
-Three things make the guard binding. Without them it is only a warning.
+Four things make the guard binding. Without them it is only a warning.
 
 1. **Main only accepts pull requests.** Nobody pushes directly.
 2. **The `cds-guard` job is a required check** for merging.
 3. **The lock files need approval** from the rule's approvers, through `cds-guard codeowners`.
+4. **New commits need a new approval.** Otherwise someone can change the item and its lock file
+   again after the approvers agreed.
+
+The platforms differ in the details:
+
+| | GitHub | GitLab | Azure DevOps | Bitbucket Cloud |
+| --- | --- | --- | --- | --- |
+| A rule names several approvers | one of them is enough | one of them is enough | every person must approve, and one member of each group | they become reviewers, their approval isn't required |
+| New commits after an approval | turn on "Dismiss stale pull request approvals when new commits are pushed" | approvals are removed by default; keep it that way in the approval settings | in "Require a minimum number of reviewers", choose "Reset all approval votes" when new changes are pushed | turn on "Reset approvals when the source branch is modified" (Premium) |
+| Main changed since the check ran | turn on "Require branches to be up to date before merging", or use a merge queue | use merge trains (Premium), or the merge method "Fast-forward merge" | let the build validation expire "Immediately when main is updated" | add the merge check "Maximum number of commits behind destination branch" |
+
+The last row matters when you add a rule: a pull request that was checked before the rule reached
+main can otherwise merge without being checked against it.
 
 <details>
 <summary><b>GitHub</b></summary>
@@ -205,16 +250,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: cbs-consulting/cds-guard@v0
+      - uses: cbs-consulting/cds-guard@v0.2.0
 ```
 
 In a branch ruleset (or branch protection) for main: "Require a pull request before merging",
-"Require review from Code Owners", and "Require status checks to pass" with `cds-guard`. Then
+"Require review from Code Owners", "Dismiss stale pull request approvals when new commits are
+pushed", and "Require status checks to pass" with `cds-guard`. Then
 `npx @cbs-consulting/cds-guard codeowners --write`. List the workflow file in `guardPaths` so
 nobody can switch the check off unnoticed.
 
 The action marks each finding on its line in the pull request and shows how changed items looked
-on the base branch. Set `diff: false` to leave the diffs out.
+on the base branch. Set `diff: false` to leave the diffs out. It runs `npm ci` when the project has
+a `package-lock.json` and no `node_modules`; with Yarn or pnpm, install in a step before it.
+
+There is also a `v0` tag that follows the newest 0.x release. Until 1.0, a minor release can change
+the fingerprints, and then every pull request fails until you lock again. Name the exact version
+and let Dependabot suggest new ones.
 </details>
 
 <details>
@@ -222,16 +273,25 @@ on the base branch. Set `diff: false` to leave the diffs out.
 
 Copy [`ci/azure-pipelines/cds-guard.yml`](ci/azure-pipelines/cds-guard.yml) into the repository
 and reference it from a pipeline (the comment at the top shows how). In the branch policies of
-main: add the pipeline as a required **Build validation**. Then create the reviewer policies once:
+main: add the pipeline as a required **Build validation**, and turn on "Require a minimum number of
+reviewers" with "Reset all approval votes". Then create the reviewer policies once:
 
 ```bash
-npx cds-guard codeowners --platform azure --write   # writes .guard/azure-policies.sh
+npx @cbs-consulting/cds-guard codeowners --platform azure --write   # writes .guard/azure-policies.sh
 REPO_ID=$(az repos show --repository my-repo --query id -o tsv) sh .guard/azure-policies.sh
 ```
 
 Run both commands again after approvers change. The script creates the new policies and then
 removes the ones an earlier run created. `check` fails while `.guard/azure-policies.sh` doesn't
 match `protected.yml`.
+
+Every person you list must approve. If one of several people is enough, put them in a group and
+list the group. Microsoft documents only e-mail addresses for the `az` command that the script
+uses. It also looks up names, but we haven't tested groups: after the first run, check in the branch
+policies that each group is there. If one is missing, add it by hand under "Automatically included
+reviewers".
+
+The pipeline's steps use `bash`. We tested the commands on Linux, not on Windows agents.
 
 The pipeline fetches the target branch to show what changed. If your checkout step doesn't keep
 its credentials, add `persistCredentials: true` or `fetchDepth: 0` to it; without either, `check`
@@ -242,10 +302,24 @@ still works and only leaves out the diffs.
 <summary><b>Bitbucket</b></summary>
 
 Merge [`ci/bitbucket/bitbucket-pipelines.yml`](ci/bitbucket/bitbucket-pipelines.yml) into your
-pipeline. In the branch restrictions of main: prevent changes without a pull request, and add the
-merge checks for successful builds and code owner approval (enforcing merge checks needs Bitbucket
-Cloud Premium, or Data Center). Then `npx @cbs-consulting/cds-guard codeowners --platform bitbucket --write`,
-which writes `.bitbucket/CODEOWNERS`.
+pipeline. In the branch restrictions of main, allow changes only through pull requests and add the
+merge check "Minimum number of successful builds". Then run
+`npx @cbs-consulting/cds-guard codeowners --platform bitbucket --write`, which writes
+`.bitbucket/CODEOWNERS`.
+
+Bitbucket adds the code owners as reviewers, but none of its
+[merge checks](https://support.atlassian.com/bitbucket-cloud/docs/suggest-or-require-checks-before-a-merge/)
+requires their approval. The check still stops accidental changes; a deliberate one can merge
+without the rule's approvers. The closest you can get on Bitbucket Cloud:
+
+- Make the approvers the repository's default reviewers and add the merge check "Minimum number of
+  approvals from default reviewers". It then applies to every pull request, not only to those that
+  change a lock file.
+- Turn on "Reset approvals when the source branch is modified" and "Prevent a merge with unresolved
+  merge checks". Both need Premium. Without the second, merge checks only warn.
+
+Bitbucket Data Center has default reviewers and required builds too, and also doesn't list a merge
+check for code owners. Marketplace apps add one.
 </details>
 
 <details>
@@ -253,19 +327,35 @@ which writes `.bitbucket/CODEOWNERS`.
 
 Include [`ci/gitlab/cds-guard.gitlab-ci.yml`](ci/gitlab/cds-guard.gitlab-ci.yml). Turn on
 "Pipelines must succeed", protect main with "Allowed to push and merge: No one" and "Code owner
-approval" (Premium), then `npx cds-guard codeowners --platform gitlab --write`.
+approval" (Premium), then `npx @cbs-consulting/cds-guard codeowners --platform gitlab --write`. In
+the approval settings, keep "Remove all approvals" when commits are added.
 </details>
 
 <details>
 <summary><b>Other CI systems</b></summary>
 
 Run `npx @cbs-consulting/cds-guard check` after `npm ci`, so the project's own `@sap/cds`
-compiles the model. On an agent without Node.js, run both in a `node:22` container:
+compiles the model and the version from your `package.json` runs. On an agent without Node.js, run
+both in a `node:22` container:
 
 ```bash
 docker run --rm -v "$PWD:/repo" -w /repo node:22 sh -c "npm ci && npx --yes @cbs-consulting/cds-guard check"
 ```
 </details>
+
+### Which version runs
+
+The GitHub Action runs the cds-guard version of its tag, and each CI template installs the version
+it names. Both install it outside your project, so a pull request can't swap it by changing
+`package.json`. Use the same version there and in your `package.json`: another version may compute
+other fingerprints.
+
+To upgrade, raise both in one pull request and follow the upgrade note in the
+[changelog](CHANGELOG.md).
+
+A pull request can still change the pipeline file or the `@sap/cds` that compiles the model. List
+the pipeline file in `guardPaths`. Add `package.json` and `package-lock.json` too if you want the
+guard owners to approve every dependency change.
 
 ## 🤖 AI coding agents
 
@@ -305,8 +395,13 @@ upgrade, which replaces the file. To use the skill without installing the packag
 ## ❓ How it works and its limits
 
 - **Fingerprints, not diffs.** Each item is hashed: CDS items as canonical JSON of the compiled
-  model without `$location` and other `$` metadata, text as normalised lines. `check` compares the
+  model without the compiler's own `$` metadata, text as normalised lines, binary files byte for
+  byte. `check` compares the
   working tree with the lock files, so it needs no base branch and works with shallow clones.
+- **An item covers itself and the types it uses.** Changes in an entity that an association points
+  to, or that a projection selects from, count only if they change the compiled item. List those
+  entities too if they matter. A marker block doesn't notice code around it, such as a comment
+  that starts before the block and disables it.
 - **The project's own `@sap/cds` compiles the model**, so the hashes match what the app builds.
   The lock file records the `@sap/cds` version; after an upgrade, `check` warns if the version
   differs. If the upgrade changes how the model compiles, run `cds-guard lock` and approve it
@@ -318,8 +413,34 @@ upgrade, which replaces the file. To use the skill without installing the packag
   a platform reads it from) and `.guard/azure-policies.sh` with `protected.yml`, and fails when
   they differ. The block also makes the guard owners the owners of the CODEOWNERS file itself, so
   removing it needs their approval.
+- **The order of elements doesn't count.** Moving an element within its entity, or a key within a
+  JSON object, is not a change. The order of list entries is, such as the columns of
+  `@UI.LineItem`.
 - **Renames look like deletions.** A renamed entity is reported as `missing`; update the rule and
   lock again.
+- **A rule can't disappear quietly.** Removing a rule but not its lock file fails `check`. Deleting
+  the lock file needs approval from the rule's approvers, because platforms read the owners from the
+  target branch.
+
+## 🧩 Use it from Node.js
+
+The package exports the functions behind the commands:
+
+```js
+const { loadConfig, lock, check, formatText } = require('@cbs-consulting/cds-guard')
+
+async function main () {
+  const root = process.cwd()
+  const config = loadConfig(root)         // throws when protected.yml is missing or wrong
+  const result = await check(root, config, { base: 'main' })  // base is optional
+  console.log(result.ok, result.violations, result.warnings)
+  console.log(formatText(result))         // what "cds-guard check" prints
+  // await lock(root, config, { rules: ['pricing-model'] })   // without rules: all of them
+}
+main()
+```
+
+Until 1.0, a minor release can change these functions.
 
 ## 🤝 Contributing
 

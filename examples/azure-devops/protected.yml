@@ -5,6 +5,8 @@
 #   alice@acme.example          a user, by e-mail address
 #   '[Bookshop]\Pricing Team'   a group or team of the project "Bookshop", named as Azure DevOps
 #                               shows it; one member's approval counts for the group
+# Every person listed must approve. Microsoft documents only e-mail addresses for the command in the
+# script; after the first run, check in the branch policies that the groups are there.
 # Write group names in single quotes, so YAML keeps the backslash.
 version: 1
 
@@ -15,14 +17,14 @@ guardOwners: [ '[Bookshop]\CAP Leads' ]
 guardPaths: [ azure-pipelines.yml ]
 
 rules:
-  # Entity, element and an annotation, reviewed by two people.
+  # Entity, element and an annotation. Both people must approve.
   - id: pricing-model
     description: Prices and order amounts
     cds: [ my.app.Prices, my.app.Orders.netAmount ]
     annotations: [ "my.app.Orders:@UI.LineItem" ]
     approvers: [ alice@acme.example, bob@acme.example ]
 
-  # Structure only, reviewed by a group and a person.
+  # Structure only. One member of the group and Carol must approve.
   - id: schema-structure
     description: Database structure of orders
     cds: [ my.app.Orders ]

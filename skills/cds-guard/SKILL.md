@@ -13,8 +13,9 @@ keep protected items from changing by accident, and to make deliberate changes v
 user and the approvers.
 
 Run the command as `npx @cbs-consulting/cds-guard <command>`. It uses the project's installed
-version when there is one. All commands take `--root DIR`. Exit codes: `0` ok, `1` protected
-items changed, `2` usage or configuration error.
+version when there is one. All commands take `--root DIR`, the folder that holds `.guard`. Exit
+codes: `0` ok, `1` protected items changed or approvers don't apply, `2` usage or configuration
+error, or an item that can't be found.
 
 ## Is the guard set up?
 
@@ -43,12 +44,13 @@ Look for `.guard/protected.yml` at the repository root.
    `.bitbucket/CODEOWNERS`). For Azure DevOps,
    `--platform azure --write` writes `.guard/azure-policies.sh`; the user runs it with `REPO_ID` set.
    Don't run it yourself.
-7. Add the pipeline step from the cds-guard README for the platform, and list that pipeline file
-   in `guardPaths`.
+7. Add the pipeline step from the cds-guard README for the platform, with the same cds-guard version
+   as in `package.json`, and list that pipeline file in `guardPaths`.
 8. Commit `.guard/` and the CODEOWNERS file. Then tell the user what is left for them, because
    only they can do it in the platform's settings: main accepts only pull requests, the
-   `cds-guard` job is a required check, and code owner approval is required. Without these the
-   guard is only a warning.
+   `cds-guard` job is a required check, code owner approval is required, and new commits need a new
+   approval. Without these the guard is only a warning. Bitbucket can't require code owner approval;
+   say so, and point to the README for the closest setup.
 
 ## When you change code
 
@@ -78,13 +80,18 @@ how each changed item looked on that branch.
 | `missing` | The item can't be found (renamed, deleted, wrong name). | Fix the name in the rule or restore the item, then lock if the rule changed. |
 | `added` | A new item matches the rule (a new file, another marker block). | Lock if it belongs to the rule. |
 | `removed` | A locked item no longer exists. | Restore it, or lock if the removal is intended. |
-| `scope-changed` | What the rule protects changed in `protected.yml`. | `lock --rule <id>`. |
+| `scope-changed` | What the rule protects, or `cds.root` or `cds.model`, changed in `protected.yml`. | `lock --rule <id>`. |
 | `unlocked` | The rule has no lock file yet. | `lock --rule <id>`. |
+| `orphan` | The rule is gone from `protected.yml`, but its lock file is still there. | Restore the rule. If the user asked to remove it: delete the lock file and tell them its former approvers must approve. |
 | `corrupt` | The lock file can't be read. | `lock --rule <id>`; never repair it by hand. |
 
 `check` also fails when a generated CODEOWNERS block or `.guard/azure-policies.sh` no longer
-matches `protected.yml`. Run the `codeowners` command it prints and commit the result; this
-needs no new lock.
+matches `protected.yml`, when the platform reads another CODEOWNERS file, or when a later line there
+overrides the block. Do what the message says, usually the `codeowners` command it prints, and
+commit the result; this needs no new lock.
+
+Warnings about empty `guardOwners`, a rule without approvers or a missing approver file mean that
+nobody has to approve such changes. Tell the user; don't pick approvers for them.
 
 A warning about a different `@sap/cds` version means the upgrade may have changed the compiled
 model. Lock again only if the user agrees the upgrade is the only cause.
@@ -119,7 +126,7 @@ ignore: [ "test/**" ]                              # globs to skip for files and
 rules:
   - id: pricing-model                              # lock file .guard/locks/pricing-model.lock
     description: Prices and order amounts
-    cds: [ my.app.Prices, my.app.Orders.netAmount ]       # definitions or entity.element
+    cds: [ my.app.Prices, my.app.Orders.netAmount ]       # definitions, entity.element, entity.action
     annotations: [ "my.app.Orders:@UI.LineItem" ]          # target:@Term
     approvers: [ "@my-org/team-pricing", alice ]
   - id: tax-formula
@@ -134,14 +141,22 @@ rules:
 ```
 
 - `cds` items are compared on the compiled model, so an `annotate` in another file counts and
-  reformatting doesn't. `ignoreAnnotations: true` compares structure only.
+  reformatting doesn't. A change in a named type an item uses, such as a new enum value, counts
+  too. A service or context covers everything in it. `ignoreAnnotations: true` compares structure
+  only.
 - `annotations: [ "X:@UI.HeaderInfo" ]` also covers `@UI.HeaderInfo.TypeName` and
   `@UI.HeaderInfo#Qualifier`.
 - A marker block is the code between a comment with `@protected-begin <id>` and one with
-  `@protected-end`, in any comment style (`//`, `#`, `/* */`, `<!-- -->`).
-- `json` pointers follow RFC 6901 (`~1` for `/`, `~0` for `~`).
+  `@protected-end`, in any comment style (`//`, `#`, `/* */`, `<!-- -->`). Code on the marker lines
+  belongs to the block. `check` warns about a block whose id is in no rule: ask the user which
+  rule it belongs to.
+- `paths` and `markerFiles` skip files that Git ignores, and `node_modules`, `gen` and `dist`
+  unless the pattern names that folder (`app/dist/*.js`).
+- `json` pointers follow RFC 6901 (`~1` for `/`, `~0` for `~`, `""` for the whole file).
 - Approvers use the platform's syntax: `@user` or `@org/team` on GitHub, `@group/subgroup` or
   `@@maintainer` on GitLab, e-mail addresses or group names on Azure DevOps. A bare name gets an
   `@` in CODEOWNERS.
+- `guardPaths` start at the folder that holds `.guard`; with a leading `/` they start at the Git root.
+- Unknown keys are an error. Don't invent keys.
 
 The full documentation is at https://github.com/cbs-consulting/cds-guard#readme.

@@ -1,0 +1,16 @@
+# The lock files next to this file are the expected hashes, see test/hashes.test.js.
+version: 1
+rules:
+  - id: model
+    cds: [ my.Catalog, my.ref, my.Orders, my.Orders.items, my.Orders.status, my.Orders.cancel, my.Orders.cancel.reason, my.Orders.address.city ]
+    annotations: [ "my.Catalog.Orders:@UI.LineItem", "my.Orders.stock:@UI" ]
+  - id: structure
+    cds: [ my.Orders ]
+    ignoreAnnotations: true
+  - id: markers
+    markers: [ plain, code-on-marker-line, one-line, twice, latin1 ]
+  - id: files
+    paths: [ "app/*" ]
+    json:
+      - file: app/config.json
+        pointers: [ "", /$schema, /items/0, /a~1b, /longId ]

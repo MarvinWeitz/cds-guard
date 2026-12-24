@@ -1,9 +1,15 @@
 name: Changelog
 # Every pull request adds a line to the "Unreleased" section of CHANGELOG.md. Pull requests
 # that change nothing a user notices (chores, CI, typos) get the label "no changelog"
-# instead. Adding or removing the label runs the check again. In the merge queue the check
-# only reports success, so it can be required: the pull request already passed it, and the
-# queue's commit has no pull request to look at.
+# instead. Adding or removing the label runs the check again. Dependabot's updates of GitHub Actions
+# and development dependencies need neither: a label that a workflow adds would not run the check
+# again. An update counts as such when it changes only files under .github/, or only package.json
+# and package-lock.json without changing what users install (dependencies, optionalDependencies,
+# peerDependencies). In the merge queue the check only reports success, so it can be required: the
+# pull request already passed it, and the queue's commit has no pull request to look at.
+#
+# Only GitHub's own tools are used here: an action from elsewhere that the organization doesn't
+# allow stops the workflow before it reports the check, and the required check waits forever.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -15,16 +21,40 @@ jobs:
   changelog:
     name: Changelog entry
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check that CHANGELOG.md is changed
         if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'no changelog') }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' | grep -qx CHANGELOG.md; then
+          FILES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          if grep -qx CHANGELOG.md <<< "$FILES"; then
             echo "CHANGELOG.md is changed."
-          else
-            echo "::error::Add a line under \"Unreleased\" in CHANGELOG.md, or give the pull request the label \"no changelog\" if it changes nothing a user notices."
-            exit 1
+            exit 0
           fi
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            if ! grep -qv '^\.github/' <<< "$FILES"; then
+              echo "Dependabot updates GitHub Actions only; no changelog line needed."
+              exit 0
+            fi
+            if ! grep -qvxE 'package\.json|package-lock\.json' <<< "$FILES"; then
+              runtime () {
+                gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$1" \
+                  | jq -cS '{dependencies, optionalDependencies, peerDependencies}'
+              }
+              # Assignments, so a failed request stops the step instead of comparing two empty strings.
+              BEFORE=$(runtime "$BASE_SHA")
+              AFTER=$(runtime "$HEAD_SHA")
+              if [ "$BEFORE" = "$AFTER" ]; then
+                echo "Dependabot updates development dependencies only; no changelog line needed."
+                exit 0
+              fi
+            fi
+          fi
+          echo "::error::Add a line under \"Unreleased\" in CHANGELOG.md, or give the pull request the label \"no changelog\" if it changes nothing a user notices."
+          exit 1

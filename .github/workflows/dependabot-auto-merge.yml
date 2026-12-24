@@ -1,7 +1,12 @@
 name: Dependabot auto-merge
 # Approves Dependabot's minor and patch updates of GitHub Actions and npm dev dependencies and
 # turns on auto-merge, so they merge once the required checks pass. Major updates and runtime
-# dependencies (what users install) wait for a person, who also adds the changelog line.
+# dependencies (what users install) wait for a person, who also adds the changelog line. The
+# Changelog check skips the updates that merge by themselves.
+#
+# The kind of update comes from the branch name of the groups in .github/dependabot.yml, which hold
+# only minor and patch updates. Only GitHub's own tools are used: an action from elsewhere that the
+# organization doesn't allow stops the workflow before it runs.
 #
 # Needs these repository settings:
 #   General -> Pull Requests: "Allow auto-merge"
@@ -15,21 +20,25 @@ jobs:
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.html_url }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
     steps:
-      - id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Decide whether the update merges by itself
+        id: kind
+        run: |
+          case "$BRANCH" in
+            dependabot/github_actions/*actions-minor-and-patch-*|dependabot/npm_and_yarn/*dev-minor-and-patch-*)
+              echo "auto=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "$BRANCH is not a group of minor and patch updates of GitHub Actions or development dependencies; a person reviews it." ;;
+          esac
       - name: Approve
-        if: (steps.metadata.outputs.package-ecosystem == 'github_actions' || steps.metadata.outputs.dependency-type == 'direct:development') && (steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch')
+        if: steps.kind.outputs.auto == 'true'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.html_url }}
         run: gh pr review --approve "$PR"
       - name: Enable auto-merge
-        if: (steps.metadata.outputs.package-ecosystem == 'github_actions' || steps.metadata.outputs.dependency-type == 'direct:development') && (steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.html_url }}
-        run: |
-          gh pr edit --add-label "no changelog" "$PR"
-          gh pr merge --auto --squash "$PR"
+        if: steps.kind.outputs.auto == 'true'
+        run: gh pr merge --auto --squash "$PR"

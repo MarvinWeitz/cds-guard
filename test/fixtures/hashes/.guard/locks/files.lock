@@ -1,0 +1,15 @@
+{
+  "rule": "files",
+  "scope": "sha256:70560d4604eb7ab9d1b90acb10ba04893ed448d73d080e0eff29fba4c55a0293",
+  "items": {
+    "file:app/config.json": "sha256:bf01c6f4ef295c2af178865f6dca66d81e53bced291596392023c6ac9c980384",
+    "file:app/i18n.properties": "sha256:f78a8e8386be2d20af8a7c0c4c85be05fbf80c1ce9578eb2112003ce46ace5ad",
+    "file:app/logo.png": "sha256:097635ce0374ad300590fd61ea05cd5f5bef10573712731cb3ac23c84100cdf6",
+    "file:app/view.xml": "sha256:7b67a550723fea992198f5d47a0a3778f9d6e294596250b0e5ee3eb88aeeece4",
+    "json:app/config.json#": "sha256:3980d18b2ddea7c9a1b4a2648f322e8dd9e03c169464b60e49ee536103956827",
+    "json:app/config.json#/$schema": "sha256:06fb8ef687f492256339519eb896a36d463cf77f68c7450798d312ec9b8ca331",
+    "json:app/config.json#/a~1b": "sha256:71b3b2d3054655196efb9785a888c27fe1abfb47e86f68e34151e274da97732b",
+    "json:app/config.json#/items/0": "sha256:8334766a6fcd3c27c9ddac3e9f5c0f24cc2d26c4922db3799dd5344ff418c390",
+    "json:app/config.json#/longId": "sha256:6ed645ef0e1abea1bf1e4e935ff04f9e18d39812387f63cda3415b46240f0405"
+  }
+}

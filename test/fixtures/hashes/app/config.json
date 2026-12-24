@@ -1,0 +1,6 @@
+{
+  "$schema": "https://example.com/schema.json",
+  "items": [{ "$ref": "#/a", "value": 1.50 }],
+  "a/b": { "": "empty key", "__proto__": "kept" },
+  "longId": 12345678901234567890
+}

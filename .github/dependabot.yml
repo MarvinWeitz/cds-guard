@@ -1,17 +1,28 @@
 version: 2
+# New versions wait a week before Dependabot suggests them, so a compromised release has time to be
+# noticed. Security updates come at once. Development and runtime dependencies come in separate pull
+# requests, because only the first kind merges by itself (dependabot-auto-merge.yml).
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
-      npm-minor-and-patch:
+      dev-minor-and-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime-minor-and-patch:
+        dependency-type: production
         update-types: [minor, patch]
     labels: [dependencies]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]

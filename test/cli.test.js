@@ -29,11 +29,38 @@ test('check --format json and junit', async t => {
   assert.equal(json.ok, false)
   assert.equal(json.violations[0].rule, 'tax-formula')
   const junit = (await run(['check', '--root', p.dir, '--format', 'junit'])).out
-  assert.match(junit, /<testsuite name="cds-guard" tests="1" failures="1">/)
+  assert.match(junit, /<testsuite name="cds-guard" tests="3" failures="1">/)
+  assert.match(junit, /<testcase classname="cds-guard" name="pricing-model"\/>/, 'passing rules are listed too')
   const file = path.join(p.dir, 'out', 'guard.xml')
   const text = await run(['check', '--root', p.dir, '--junit', file])
   assert.match(text.err, /tax-formula/)
   assert.match(fs.readFileSync(file, 'utf8'), /failures="1"/)
+})
+
+test('a command rejects what it would ignore', async t => {
+  const p = project(t)
+  const usage = async (args, message) => {
+    const r = await run([...args, '--root', p.dir])
+    assert.equal(r.code, 2, args.join(' '))
+    assert.match(r.err, message)
+  }
+  await usage(['lock', 'tax-formula'], /"lock" takes no argument "tax-formula"\. To lock one rule: lock --rule tax-formula/)
+  await usage(['lock', '--check'], /"lock" has no option --check/)
+  await usage(['check', '--rule', 'tax-formula'], /"check" has no option --rule/)
+  await usage(['list', '--format', 'json'], /"list" has no option --format/)
+  await usage(['codeowners', '--check', '--write'], /can't be combined/)
+  await usage(['codeowners', '--branch', 'develop'], /only works with --platform azure/)
+  await usage(['toString'], /unknown command/)
+  assert.equal(fs.existsSync(path.join(p.dir, '.guard', 'locks')), false, 'nothing was locked')
+})
+
+test('list exits with 2 when an item cannot be found', async t => {
+  const p = project(t)
+  assert.equal((await run(['list', '--root', p.dir])).code, 0)
+  p.edit('.guard/protected.yml', 'my.app.Prices,', 'my.app.Nope,')
+  const r = await run(['list', '--root', p.dir])
+  assert.equal(r.code, 2)
+  assert.match(r.out, /cds:my\.app\.Nope {2}!! /)
 })
 
 test('init creates a config that loads once rules are added', async t => {
@@ -119,7 +146,7 @@ test('codeowners --check, and Bitbucket writes .bitbucket/CODEOWNERS', async t =
   p.edit('.guard/protected.yml', 'approvers: [ bob@example.com ]', 'approvers: [ carol@example.com ]')
   const r = await run(['codeowners', '--root', p.dir, '--check'])
   assert.equal(r.code, 1)
-  assert.match(r.err, /out of date: \.bitbucket\/CODEOWNERS/)
+  assert.match(r.err, /^\.bitbucket\/CODEOWNERS: the approvers there don't match protected\.yml/)
 })
 
 test('the Azure script replaces the policies of earlier runs', async t => {

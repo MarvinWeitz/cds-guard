@@ -1,24 +1,30 @@
 # cds-guard for GitLab CI. Include it from your .gitlab-ci.yml:
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/cbs-consulting/cds-guard/v0.1.0/ci/gitlab/cds-guard.gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/cbs-consulting/cds-guard/v0.2.0/ci/gitlab/cds-guard.gitlab-ci.yml
 #
 # or copy the job. Then, in Settings -> Merge requests, turn on "Pipelines must succeed", protect
 # main with "Allowed to push and merge: No one" and "Code owner approval", and run
-# "npx cds-guard codeowners --platform gitlab --write".
+# "npx @cbs-consulting/cds-guard codeowners --platform gitlab --write".
+#
+# CDS_GUARD_VERSION is the cds-guard version that runs. Each tag of this file runs its own version;
+# keep it the same as in your package.json.
 cds-guard:
   image: node:22
   stage: test
   variables:
-    CDS_GUARD_VERSION: "0"
+    CDS_GUARD_VERSION: "0.2.0"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
     - if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi
+    # Installed outside the project, so its node_modules can't put another copy in its place.
+    - GUARD_DIR=$(mktemp -d)
+    - npm install --prefix "$GUARD_DIR" --ignore-scripts --no-audit --no-fund "@cbs-consulting/cds-guard@$CDS_GUARD_VERSION"
     # The Code Quality report marks each finding in the merge request. --base shows how each
     # changed item looked on the target branch.
-    - npx --yes "@cbs-consulting/cds-guard@${CDS_GUARD_VERSION}" check --junit cds-guard.xml --codequality gl-code-quality-report.json ${CI_MERGE_REQUEST_DIFF_BASE_SHA:+--base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"}
+    - '"$GUARD_DIR/node_modules/.bin/cds-guard" check --junit cds-guard.xml --codequality gl-code-quality-report.json ${CI_MERGE_REQUEST_DIFF_BASE_SHA:+--base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"}'
   artifacts:
     when: always
     reports:

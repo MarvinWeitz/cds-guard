@@ -1,0 +1,12 @@
+{
+  "rule": "markers",
+  "scope": "sha256:c90891fea82a94c31f3d9f08eba5604730bbb8aa0f296a5a422eeea09b06ed2c",
+  "items": {
+    "marker:code-on-marker-line@srv/markers.js": "sha256:e3c1f803a21ca29904bef2af7088dbc06b9a7dc73d63ffcc2ef93a934cb22316",
+    "marker:latin1@srv/latin1.properties": "sha256:bbe1d92c276c4c24d393cfbda124f198cc488dd3016e7624f2cd69bb93327cac",
+    "marker:one-line@srv/markers.js": "sha256:a52715e1237a1e70abc7d5f46e66cb6e7245a42c0505ab20cc15e2d9c3d17b2f",
+    "marker:plain@srv/markers.js": "sha256:7d0650140295151d95b9231d73aa6a15c1b4bbd1a991c3982bc4d9088f5631d9",
+    "marker:twice@srv/markers.js#1": "sha256:085614ed5844bc3156617ec41d1a494495336c00bbd56d62516e39c6bf23bda4",
+    "marker:twice@srv/markers.js#2": "sha256:9dd73a13bd453636044d60217cfea2bfffc9efc2089dfcbd4025d9bad13effb1"
+  }
+}

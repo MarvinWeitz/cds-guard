@@ -1,0 +1,7 @@
+{
+  "rule": "structure",
+  "scope": "sha256:89f62feeeb53d9ed31034a0daa7557e20ba3ed3ccddcdb3cde70ab7e4e2288f8",
+  "items": {
+    "cds:my.Orders": "sha256:4bf386b51158cc1a5e8faa33c8dc5080f40652d0ab5b2d27aa2d1b241c73e56c"
+  }
+}

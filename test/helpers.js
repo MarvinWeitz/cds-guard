@@ -3,12 +3,12 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const FIXTURE = path.join(__dirname, 'fixtures', 'bookshop')
+const FIXTURES = path.join(__dirname, 'fixtures')
 
-/** Copy the fixture project to a fresh temporary folder. */
-function project (t) {
+/** Copy a fixture project to a fresh temporary folder, without its lock files. */
+function project (t, fixture = 'bookshop') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cds-guard-'))
-  fs.cpSync(FIXTURE, dir, { recursive: true, filter: src => !src.includes(`${path.sep}locks`) })
+  fs.cpSync(path.join(FIXTURES, fixture), dir, { recursive: true, filter: src => !src.includes(`${path.sep}locks`) })
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   return {
     dir,
@@ -32,4 +32,4 @@ async function run (args) {
   return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
-module.exports = { project, run }
+module.exports = { project, run, FIXTURES }

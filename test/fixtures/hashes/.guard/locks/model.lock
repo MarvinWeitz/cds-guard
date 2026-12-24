@@ -1,0 +1,23 @@
+{
+  "rule": "model",
+  "scope": "sha256:515b55668b76675ff8c9d0f5b3ab808e1e7c9f6b3b5e4f59574c474c530b1407",
+  "items": {
+    "annotation:my.Catalog.Orders:@UI.LineItem": "sha256:5b40d12279f38639907312fe15aa7025a35e38fab17fb72a873d1d69856de4f3",
+    "annotation:my.Orders.stock:@UI": "sha256:84c83b7829e999683d98b33ff2a3001454642cb791e7627c1cb6e03e0f0b9e26",
+    "cds:my.Catalog": "sha256:459e3e279bbb2955a2ac5f37fd85ec43fa51f11f546fd0adef558715fc596b1f",
+    "cds:my.Catalog.Channel": "sha256:f785a5d744437c84821dcc4dd4fa70b47ef056961451b822b18882f48d9ea249",
+    "cds:my.Catalog.Orders": "sha256:53ef6f36c7cac129ad09df1fb8343495da8589a30d0746b2b1a2dff649999d07",
+    "cds:my.Catalog.Orders.items": "sha256:ee0295fc4a1592f8cea5486f5f6767cf1cde5bb3a63852fcb0027ecc5f74ea59",
+    "cds:my.Catalog.Submitted": "sha256:935d24b7f3204f3cff3866073acfed69320b7fac8c6d8371325c1d44186c10d2",
+    "cds:my.Catalog.submit": "sha256:64ff9ae045ba21b5427e26e8ad8e4f41355c581f84679fe15df10121a6a1e4fb",
+    "cds:my.Orders": "sha256:01a849067125f832c4628d15031f36103d045a29c55ffb03a1bbef371440ea17",
+    "cds:my.Orders.address.city": "sha256:d41b982a16cdf96e742b60b5a4a32529cafa44f38722cd95f6e52f326e89c120",
+    "cds:my.Orders.cancel": "sha256:001c4c1bbf527f1eb8df656a8dbedcc1923871f420e761e706d7bba8a3afee14",
+    "cds:my.Orders.cancel.reason": "sha256:0999eefca9ba8de955f36df53f7448faaf569b31ab8b4b6b9cdd37e073b29dfa",
+    "cds:my.Orders.items": "sha256:c6d78f16c421fb5d74d6e32601a295b39aead5999a65d5403bdec33a281d4a86",
+    "cds:my.Orders.status": "sha256:9cef9d8b5d83d1e9a368a883ab56624d8fc8d880b40cc009858a1f1c4487650f",
+    "cds:my.ref": "sha256:a7d72aafae1c3eb9f5deb6017fa9cf1a66fed6706fce932fb8e64719b2288980",
+    "cds:my.ref.Reason": "sha256:8695ae4e12006da802ede7977eb67e23245e14ce628dc8c63496a9fa1611c85f",
+    "cds:my.ref.Reasons": "sha256:01ad4ae1105c6d3165b6486ac81d16a5606476017464e28e76d9a8e810674b19"
+  }
+}

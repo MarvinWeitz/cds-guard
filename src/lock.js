@@ -59,7 +59,7 @@ async function lock (root, config, { rules: only = [] } = {}) {
     const hashes = Object.fromEntries(Object.keys(items).sort().map(k => [k, items[k].hash]))
     const data = {
       rule: rule.id,
-      scope: ruleScopeHash(rule),
+      scope: ruleScopeHash(rule, root, config),
       tool: TOOL_VERSION,
       cds: await cdsVersionFor(rule, config),
       items: hashes

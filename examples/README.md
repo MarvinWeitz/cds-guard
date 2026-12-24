@@ -25,12 +25,12 @@ always work with the current version.
 | JSON values (`json`) | `frozen-ui` | `app-identity` | `frozen-ui` | `frozen-ui` |
 
 To use one, copy `protected.yml` to `.guard/protected.yml`, change the names and items to your
-project's, then run `npx cds-guard lock` and the `codeowners` command below.
+project's, then run `npx @cbs-consulting/cds-guard lock` and the `codeowners` command below.
 
 ## GitHub
 
 ```bash
-npx cds-guard codeowners --write   # updates the block in .github/CODEOWNERS
+npx @cbs-consulting/cds-guard codeowners --write   # updates the block in .github/CODEOWNERS
 ```
 
 - `alice` becomes `@alice`. A team is `@org/team` and needs write access to the repository.
@@ -42,7 +42,7 @@ npx cds-guard codeowners --write   # updates the block in .github/CODEOWNERS
 ## GitLab
 
 ```bash
-npx cds-guard codeowners --platform gitlab --write   # updates the [cds-guard] section in CODEOWNERS
+npx @cbs-consulting/cds-guard codeowners --platform gitlab --write   # updates the [cds-guard] section in CODEOWNERS
 ```
 
 - Users are `@user` or an e-mail address. Groups are `@group` and subgroups `@group/subgroup`;
@@ -65,13 +65,13 @@ npx @cbs-consulting/cds-guard codeowners --platform bitbucket --write   # writes
 - A strategy after the group decides who is added: `:random(2)`, `:least_busy(3)` or `:all`.
 - `@teams/name` refers to a team in `.bitbucket/teams.yaml`, which lists its members and its own
   strategy. A strategy in CODEOWNERS wins over the one in `teams.yaml`.
-- Make approval binding with a merge check in the branch restrictions of main (check what your
-  plan offers).
+- Bitbucket Cloud adds the owners as reviewers but has no merge check that requires their approval.
+  The [README](../README.md#-set-up-your-platform) describes the closest setup.
 
 ## Azure DevOps
 
 ```bash
-npx cds-guard codeowners --platform azure --write   # writes .guard/azure-policies.sh
+npx @cbs-consulting/cds-guard codeowners --platform azure --write   # writes .guard/azure-policies.sh
 REPO_ID=$(az repos show --repository my-repo --query id -o tsv) sh .guard/azure-policies.sh
 ```
 
@@ -79,6 +79,9 @@ REPO_ID=$(az repos show --repository my-repo --query id -o tsv) sh .guard/azure-
   file, plus one for the guard configuration and one for each `guardPaths` entry.
 - Approvers are e-mail addresses or group names as Azure DevOps shows them, such as
   `[Bookshop]\Backend Team`. Write group names in single quotes in YAML, so the backslash stays.
-- For a group, the approval of one member counts.
+- Every person listed must approve. For a group, the approval of one member counts, so use a group
+  when one of several people is enough.
+- Microsoft documents only e-mail addresses for the command in the script, and we haven't tested
+  group names. After the first run, check in the branch policies that the groups are there.
 - Run the script again after approvers change. It creates the new policies first and then removes
   the ones an earlier run created, recognised by their message starting with `cds-guard:`.

@@ -13,13 +13,17 @@
 # Then add the pipeline as a required "Build validation" policy on main, and run
 # "npx @cbs-consulting/cds-guard codeowners --platform azure --write" and the script it writes to
 # create the reviewer policies. Run both again whenever approvers change.
+#
+# "version" is the cds-guard version that runs. Keep it the same as in your package.json, and copy
+# this file again when you upgrade. The steps use bash, which Microsoft-hosted Windows agents have
+# too; the commands are tested on Linux only.
 parameters:
   - name: root
     type: string
     default: .
   - name: version
     type: string
-    default: "0"
+    default: "0.2.0"
   - name: nodeVersion
     type: string
     default: "22.x"
@@ -28,16 +32,23 @@ steps:
   - task: UseNode@1
     inputs:
       version: ${{ parameters.nodeVersion }}
-  - script: |
+  - bash: |
       if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi
     workingDirectory: ${{ parameters.root }}
     displayName: Install project dependencies
+  # Installed outside the project, so the project's node_modules can't put another copy in its place.
+  - bash: npm install --prefix "$AGENT_TEMPDIRECTORY/cds-guard" --ignore-scripts --no-audit --no-fund "@cbs-consulting/cds-guard@$GUARD_VERSION"
+    displayName: Install cds-guard
+    env:
+      GUARD_VERSION: ${{ parameters.version }}
   # --format azure marks each finding on its file and line. In pull request builds, --base shows
   # how each changed item looked on the target branch.
-  - script: |
+  - bash: |
       BASE="$SYSTEM_PULLREQUEST_TARGETBRANCH"
-      npx --yes @cbs-consulting/cds-guard@${{ parameters.version }} check --root "${{ parameters.root }}" --format azure --junit "$(Agent.TempDirectory)/cds-guard.xml" ${BASE:+--base "$BASE"}
+      "$AGENT_TEMPDIRECTORY/cds-guard/node_modules/.bin/cds-guard" check --root "$GUARD_ROOT" --format azure --junit "$AGENT_TEMPDIRECTORY/cds-guard.xml" ${BASE:+--base "$BASE"}
     displayName: cds-guard check
+    env:
+      GUARD_ROOT: ${{ parameters.root }}
   - task: PublishTestResults@2
     condition: always()
     inputs:

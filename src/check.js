@@ -2,17 +2,20 @@
 const path = require('node:path')
 const crypto = require('node:crypto')
 const { collectRule, ruleScopeHash, newRun } = require('./collect')
-const { readLock, listLockIds, cdsVersionFor, LOCK_DIR } = require('./lock')
+const { unusedMarkers } = require('./markers')
+const { readLock, listLockIds, cdsVersionFor, LOCK_DIR, TOOL_VERSION } = require('./lock')
 const { GUARD_DIR, CONFIG_FILE } = require('./config')
 const codeowners = require('./codeowners')
 const { withBase } = require('./base')
 const { diffLines } = require('./diff')
+const { gitRoot, command } = require('./repo')
 
 const CONFIG = `${GUARD_DIR}/${CONFIG_FILE}`
 
 /**
  * Compare the working tree against the lock files.
- * Returns { ok, violations: [{rule, approvers, problems: [{item, kind, detail, file, line, diff}]}], owners: [], warnings: [] }.
+ * Returns { ok, rules: [id], violations: [{rule, approvers, fix, problems: [{item, kind, detail, file, line, diff}]}],
+ * owners: [{file, line, detail, fix}], warnings: [] }. Files in `owners` are relative to the Git root.
  * With `base` (a git ref), changed items also get `diff`: their content at base against now.
  */
 async function check (root, config, { base } = {}) {
@@ -20,6 +23,7 @@ async function check (root, config, { base } = {}) {
   const violations = []
   const warnings = []
   const current = {}
+  const otherTool = {}
   for (const rule of config.rules) {
     const problems = []
     const lockFile = `${LOCK_DIR}/${rule.id}.lock`
@@ -35,7 +39,7 @@ async function check (root, config, { base } = {}) {
     } else if (lockData.corrupt) {
       problems.push({ item: lockFile, kind: 'corrupt', detail: lockData.corrupt, file: lockFile })
     } else {
-      if (lockData.scope !== ruleScopeHash(rule)) problems.push({ item: '(rule definition)', kind: 'scope-changed', detail: 'what this rule protects was changed in protected.yml', file: CONFIG })
+      if (lockData.scope !== ruleScopeHash(rule, root, config)) problems.push({ item: '(rule definition)', kind: 'scope-changed', detail: 'what this rule protects was changed in protected.yml', file: CONFIG })
       const locked = lockData.items || {}
       for (const [key, v] of Object.entries(items)) {
         if (v.missing) problems.push({ item: key, kind: 'missing', detail: v.missing, ...at(key) })
@@ -45,26 +49,64 @@ async function check (root, config, { base } = {}) {
       for (const key of Object.keys(locked)) {
         if (!(key in items)) problems.push({ item: key, kind: 'removed', detail: 'locked item no longer exists', file: lockFile })
       }
+      if (lockData.tool && lockData.tool !== TOOL_VERSION && problems.some(p => p.kind !== 'missing')) (otherTool[lockData.tool] ??= []).push(rule.id)
       const cdsNow = await cdsVersionFor(rule, config)
       if (lockData.cds && cdsNow && lockData.cds !== cdsNow) {
         warnings.push(`rule "${rule.id}": locked with @sap/cds ${lockData.cds}, now ${cdsNow}. If only CDS items changed, the upgrade may be the cause.`)
       }
     }
-    if (problems.length) violations.push({ rule: rule.id, description: rule.description, approvers: rule.approvers, problems })
+    if (problems.length) {
+      const who = rule.approvers.length ? rule.approvers.join(', ') : 'the guard owners'
+      const fix = `If this change is intended: run "${command(`lock --rule ${rule.id}`, root)}", commit the lock file and get approval from ${who}.`
+      violations.push({ rule: rule.id, description: rule.description, approvers: rule.approvers, fix, problems })
+    }
+  }
+  for (const [tool, ids] of Object.entries(otherTool)) {
+    warnings.push(`rule ${ids.map(id => `"${id}"`).join(', ')}: locked with cds-guard ${tool}, now ${TOOL_VERSION}. If nobody changed these items, the upgrade is the cause: see the changelog and lock again.`)
   }
   const known = new Set(config.rules.map(r => r.id))
-  for (const id of listLockIds(root)) if (!known.has(id)) warnings.push(`orphan lock file ${LOCK_DIR}/${id}.lock (rule no longer in protected.yml)`)
+  for (const id of listLockIds(root)) {
+    if (known.has(id)) continue
+    // Deleting the lock file needs the rule's approvers, so a rule can't disappear without them.
+    const file = `${LOCK_DIR}/${id}.lock`
+    violations.push({
+      rule: id,
+      description: '',
+      approvers: [],
+      fix: `If the rule was removed or renamed on purpose: delete ${file}, commit that and get approval from the rule's former approvers.`,
+      problems: [{ item: file, kind: 'orphan', detail: 'this rule is no longer in protected.yml, but its lock file is still there', file }]
+    })
+  }
+  for (const m of unusedMarkers(root, config)) warnings.push(`${m.file}:${m.line}: ${m.message}`)
 
-  const owners = codeowners.verify(root, config).filter(o => !o.ok).map(({ file, hint }) => ({ file, hint }))
+  const approvers = codeowners.verify(root, config)
+  const owners = approvers.problems
+  warnings.push(...approvalGaps(root, config, approvers), ...approvers.warnings)
 
   if (base && violations.some(v => v.problems.some(p => p.kind === 'changed'))) {
-    try { await addDiffs(root, config, base, violations, current) } catch (e) { warnings.push(`cannot show what changed: ${e.message}`) }
+    try { warnings.push(...await addDiffs(root, config, base, violations, current)) } catch (e) { warnings.push(`cannot show what changed: ${e.message}`) }
   }
-  return { ok: violations.length === 0 && owners.length === 0, violations, owners, warnings }
+  return { ok: violations.length === 0 && owners.length === 0, rules: config.rules.map(r => r.id), violations, owners, warnings }
 }
 
-/** Collect the rules with changed items again at `base` and attach the differences. */
+/** What lets a change through without anyone's approval. */
+function approvalGaps (root, config, { files }) {
+  const { rules, guardOwners } = config
+  if (!rules.length) return [`${CONFIG} has no rules, so nothing is protected.`]
+  const gaps = []
+  if (!guardOwners.length) gaps.push(`"guardOwners" is empty in ${CONFIG}: rules and approvers can be changed without approval.`)
+  const open = guardOwners.length ? [] : rules.filter(r => !r.approvers.length)
+  if (open.length) gaps.push(`no approvers for rule ${open.map(r => `"${r.id}"`).join(', ')}: its lock file can be changed without approval. Set "approvers" or "guardOwners".`)
+  if (!files.length) gaps.push(`no generated approver file found: lock files can be changed without approval. Run "${command('codeowners --write', root)}" (add --platform for GitLab, Bitbucket or Azure DevOps).`)
+  return gaps
+}
+
+/** The first lines of an error message, on one line. */
+function brief (e) { return String(e.message).split('\n').map(l => l.trim()).filter(Boolean).slice(0, 3).join(' ') }
+
+/** Collect the rules with changed items again at `base` and attach the differences. Returns warnings. */
 async function addDiffs (root, config, base, violations, current) {
+  const warnings = []
   newRun()
   try {
     await withBase(root, base, async dir => {
@@ -72,65 +114,91 @@ async function addDiffs (root, config, base, violations, current) {
       for (const v of violations) {
         const changed = v.problems.filter(p => p.kind === 'changed')
         if (!changed.length) continue
-        const before = await collectRule(config.rules.find(r => r.id === v.rule), dir, baseConfig)
+        let before
+        try { before = await collectRule(config.rules.find(r => r.id === v.rule), dir, baseConfig) } catch (e) {
+          warnings.push(`rule "${v.rule}": cannot show what changed: ${brief(e)}`)
+          continue
+        }
         for (const p of changed) {
           const was = before[p.item]
           const now = current[v.rule][p.item]
           if (was && was.value !== undefined && now && now.value !== undefined && was.value !== now.value) p.diff = diffLines(was.value, now.value)
         }
       }
-    })
+    }, { modulesFrom: config.cdsRoot })
   } finally {
     newRun()
   }
+  return warnings
+}
+
+/**
+ * Changed code ends up in the output, so make sure a CI system doesn't read a line of it as a
+ * command ("::set-output::", "##[...]", "##vso[...]") and a terminal doesn't act on control characters.
+ */
+function harmless (line) {
+  return line.replace(/^(\s*)::/, '$1\\::').replace(/##(?=(vso)?\[)/gi, '##\\').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '\ufffd')
+}
+
+function headline ({ violations, owners }) {
+  if (violations.length) return 'cds-guard: protected items changed.'
+  if (owners.length) return 'cds-guard: protected items match their lock files, but their approvers don\'t apply as configured.'
+  return 'cds-guard: all protected items match their lock files.'
 }
 
 function formatText (result) {
-  const out = []
-  for (const w of result.warnings) out.push(`warning: ${w}`)
-  if (result.ok) { out.push('cds-guard: all protected items match their lock files.'); return out.join('\n') }
-  out.push('cds-guard: protected items changed.\n')
+  const out = result.warnings.map(w => `warning: ${w}`)
+  out.push(headline(result))
+  if (!result.ok) out.push('')
   for (const v of result.violations) {
     out.push(`✗ rule "${v.rule}"${v.description ? ` (${v.description})` : ''}`)
     for (const p of v.problems) {
       out.push(`    ${p.kind.padEnd(13)} ${p.item}  ${p.detail}`)
       for (const line of p.diff || []) out.push(`        ${line}`)
     }
-    const who = v.approvers.length ? v.approvers.join(', ') : 'the guard owners'
-    out.push(`  If this change is intended: run "npx @cbs-consulting/cds-guard lock --rule ${v.rule}", commit the lock file and get approval from ${who}.\n`)
+    out.push(`  ${v.fix}\n`)
   }
-  for (const o of result.owners || []) {
-    out.push(`✗ ${o.file} does not match protected.yml: the approvers there are out of date.`)
-    out.push(`  Run "${o.hint}" and commit the result.\n`)
-  }
-  return out.join('\n')
+  for (const o of result.owners) out.push(`✗ ${o.file}: ${o.detail}.`, `  ${o.fix}\n`)
+  return out.join('\n').split('\n').map(harmless).join('\n')
 }
 
+/** The whole result. "##" is written as an escape, because CI systems act on "##[" and "##vso[". */
+function formatJson (result) { return JSON.stringify(result, null, 2).replace(/##/g, '\\u0023#') }
+
+/** One test case per rule, plus one per approver file with a problem. */
 function formatJunit (result) {
-  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  const cases = result.violations.map(v => `  <testcase classname="cds-guard" name="${esc(v.rule)}"><failure message="${esc(v.problems.length + ' protected item(s) changed')}">${esc(v.problems.map(p => [`${p.kind} ${p.item}: ${p.detail}`, ...(p.diff || []).map(l => `    ${l}`)].join('\n')).join('\n'))}</failure></testcase>`)
-  for (const o of result.owners || []) cases.push(`  <testcase classname="cds-guard" name="${esc(o.file)}"><failure message="approvers out of date">${esc(`Run "${o.hint}" and commit the result.`)}</failure></testcase>`)
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="cds-guard" tests="${Math.max(cases.length, 1)}" failures="${cases.length}">\n${cases.join('\n') || '  <testcase classname="cds-guard" name="all-rules"/>'}\n</testsuite>\n`
+  // XML 1.0 has no way to write most control characters.
+  const esc = s => String(s).replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '\ufffd').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/##/g, '&#35;#')
+  const failed = (name, message, text) => `  <testcase classname="cds-guard" name="${esc(name)}"><failure message="${esc(message)}">${esc(text)}</failure></testcase>`
+  const passed = name => `  <testcase classname="cds-guard" name="${esc(name)}"/>`
+  const bad = new Set(result.violations.map(v => v.rule))
+  const failures = [
+    ...result.violations.map(v => failed(v.rule, `${v.problems.length} protected item(s) changed`, [...v.problems.flatMap(p => [`${p.kind} ${p.item}: ${p.detail}`, ...(p.diff || []).map(l => `    ${l}`)]), v.fix].join('\n'))),
+    ...result.owners.map(o => failed(o.file, 'approvers don\'t apply as configured', `${o.detail}. ${o.fix}`))
+  ]
+  const passes = result.rules.filter(id => !bad.has(id)).map(passed)
+  if (!failures.length && !passes.length) passes.push(passed('all-rules'))
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="cds-guard" tests="${failures.length + passes.length}" failures="${failures.length}">\n${[...failures, ...passes].join('\n')}\n</testsuite>\n`
 }
 
 /** Every finding with a file and line, paths relative to the current directory. */
 function findings (result, root, cwd = process.cwd()) {
-  const rel = f => path.relative(cwd, path.join(root, f)).split(path.sep).join('/')
+  const rel = (base, f) => path.relative(cwd, path.join(base, f)).split(path.sep).join('/')
   const list = []
   for (const v of result.violations) {
     for (const p of v.problems) {
-      const who = v.approvers.length ? v.approvers.join(', ') : 'the guard owners'
       list.push({
-        file: rel(p.file || CONFIG),
+        file: rel(root, p.file || CONFIG),
         line: p.line || 1,
         title: `cds-guard: rule "${v.rule}" ${p.kind}`,
-        message: `${p.item}: ${p.detail}. If intended, run "npx @cbs-consulting/cds-guard lock --rule ${v.rule}" and get approval from ${who}.`,
+        message: `${p.item}: ${p.detail}. ${v.fix}`,
         check: `${v.rule}/${p.kind}`,
         id: `${v.rule}|${p.kind}|${p.item}`
       })
     }
   }
-  for (const o of result.owners || []) list.push({ file: rel(o.file), line: 1, title: 'cds-guard: approvers out of date', message: `Run "${o.hint}" and commit the result.`, check: 'approvers/outdated', id: `owners|${o.file}` })
+  const top = gitRoot(root)
+  for (const o of result.owners) list.push({ file: rel(top, o.file), line: o.line || 1, title: 'cds-guard: approvers don\'t apply', message: `${o.detail}. ${o.fix}`, check: 'approvers/outdated', id: `owners|${o.file}|${o.detail}` })
   return list
 }
 
@@ -162,4 +230,4 @@ function formatCodeQuality (result, root, cwd) {
   })), null, 2) + '\n'
 }
 
-module.exports = { check, formatText, formatJunit, formatGithub, formatAzure, formatCodeQuality, findings }
+module.exports = { check, formatText, formatJson, formatJunit, formatGithub, formatAzure, formatCodeQuality, findings }
